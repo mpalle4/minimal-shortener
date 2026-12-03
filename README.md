@@ -46,6 +46,7 @@ cp .env.example .env
 | `REDIS_URL` | URL de conexión a Redis (construida automáticamente en Compose) | `redis://localhost:6379` |
 | `REDIS_PASSWORD` | Contraseña de autenticación de Redis | — |
 | `GF_ADMIN_PASSWORD` | Contraseña del usuario `admin` de Grafana | — |
+| `METRICS_TOKEN` | Token Bearer para acceder a `/metrics` (Prometheus lo usa automáticamente en Compose) | — |
 
 > **Nunca commits el archivo `.env` con credenciales reales.** Está incluido en `.gitignore`. Para CI/CD, define estas variables como secretos en tu plataforma (p. ej. GitHub Actions Secrets).
 
