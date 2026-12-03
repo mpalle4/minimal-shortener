@@ -46,6 +46,7 @@ cp .env.example .env
 | `REDIS_URL` | URL de conexión a Redis (construida automáticamente en Compose) | `redis://localhost:6379` |
 | `REDIS_PASSWORD` | Contraseña de autenticación de Redis | — |
 | `GF_ADMIN_PASSWORD` | Contraseña del usuario `admin` de Grafana | — |
+| `METRICS_TOKEN` | Token Bearer para acceder a `/metrics` (Prometheus lo usa automáticamente en Compose) | — |
 
 > **Nunca commits el archivo `.env` con credenciales reales.** Está incluido en `.gitignore`. Para CI/CD, define estas variables como secretos en tu plataforma (p. ej. GitHub Actions Secrets).
 
@@ -131,6 +132,19 @@ Ejecuta los tests con:
 ```bash
 pytest
 ```
+
+## Release y despliegue
+
+Al pushear un tag `vX.Y.Z`, el workflow `release.yml`:
+
+1. Ejecuta los tests.
+2. Construye la imagen y la publica en Docker Hub con el tag `X.Y.Z` (además de `latest`).
+3. Crea el release en GitHub.
+4. Llama al deploy hook de Render indicando la imagen `X.Y.Z` mediante el parámetro `imgURL`.
+
+Secrets necesarios en GitHub Actions: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` y `RENDER_DEPLOY_HOOK_URL`.
+
+La imagen configurada en el servicio de Render debe ser `docker.io/<DOCKERHUB_USERNAME>/url-shortener`: el hook solo permite cambiar el tag.
 
 ## Buenas prácticas
 

@@ -44,11 +44,8 @@ services:
 
   prometheus:
     image: prom/prometheus:latest
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--config.expand-env=true'
-    environment:
-      - METRICS_TOKEN=${METRICS_TOKEN}
+    secrets:
+      - metrics_token
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
@@ -71,3 +68,7 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
