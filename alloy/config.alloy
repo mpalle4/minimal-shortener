@@ -1,0 +1,43 @@
+// Grafana Alloy: lee las mismas métricas que Prometheus local y las
+// envía a Grafana Cloud. Solo arranca con `docker compose --profile cloud`.
+// Las credenciales salen de variables de entorno (ver .env.example).
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+}
+
+prometheus.scrape "app" {
+  job_name        = "app"
+  targets         = [{"__address__" = "app:8000"}]
+  metrics_path    = "/metrics"
+  scrape_interval = "15s"
+
+  // /metrics pide el mismo token Bearer que usa Prometheus local
+  authorization {
+    type             = "Bearer"
+    credentials_file = "/run/secrets/metrics_token"
+  }
+
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.scrape "redis" {
+  job_name        = "redis"
+  targets         = [{"__address__" = "redis-exporter:9121"}]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.scrape "node_exporter" {
+  job_name        = "node_exporter"
+  targets         = [{"__address__" = "node-exporter:9100"}]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}

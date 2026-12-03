@@ -87,6 +87,8 @@ cp .env.example .env
 ├── requirements-dev.txt
 ├── prometheus/
 │   └── prometheus.yml
+├── alloy/
+│   └── config.alloy
 ├── grafana/
 │   ├── dashboards/
 │   │   └── url_shortener_dashboard.json
@@ -124,6 +126,29 @@ Prometheus se configura en `prometheus/prometheus.yml` para scrapear:
 ## Grafana
 
 Grafana se configura con un datasource Prometheus y el dashboard provisionado en `grafana/dashboards/url_shortener_dashboard.json`.
+
+## Grafana Cloud
+
+Además del Grafana local, las métricas se pueden mandar a Grafana Cloud con el agente [Grafana Alloy](https://grafana.com/docs/alloy/latest/) (`alloy/config.alloy`). Alloy lee los mismos tres targets que Prometheus (el app con el token Bearer) y los envía por `remote_write` al Prometheus hospedado del stack.
+
+1. En Grafana Cloud: **My Account → tu stack → Prometheus → Details**. Ahí están la URL de *Remote Write* y el *Username / Instance ID*. Generá un token con permiso `metrics:write`.
+2. Completá en `.env`:
+
+   | Variable | Valor |
+   |---|---|
+   | `GRAFANA_CLOUD_PROM_URL` | URL de remote write (termina en `/api/prom/push`) |
+   | `GRAFANA_CLOUD_PROM_USER` | Username / Instance ID (número) |
+   | `GRAFANA_CLOUD_API_TOKEN` | Token `glc_...` |
+
+3. Levantá el stack con el perfil `cloud`:
+
+   ```bash
+   docker compose --profile cloud up -d --build
+   ```
+
+4. En Grafana Cloud: **Dashboards → New → Import** y subí `grafana/dashboards/url_shortener_dashboard.json`. Los paneles usan el datasource Prometheus por defecto del stack.
+
+Sin `--profile cloud`, Alloy no arranca y el stack local queda igual. El estado de Alloy se ve en `http://localhost:12345`.
 
 ## Pruebas
 

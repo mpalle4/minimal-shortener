@@ -69,6 +69,30 @@ services:
     depends_on:
       - prometheus
 
+  # Envía las métricas a Grafana Cloud. Solo arranca con --profile cloud.
+  alloy:
+    image: grafana/alloy:v1.10.0
+    profiles: ["cloud"]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      - GRAFANA_CLOUD_PROM_URL=${GRAFANA_CLOUD_PROM_URL:-}
+      - GRAFANA_CLOUD_PROM_USER=${GRAFANA_CLOUD_PROM_USER:-}
+      - GRAFANA_CLOUD_API_TOKEN=${GRAFANA_CLOUD_API_TOKEN:-}
+    secrets:
+      - metrics_token
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+    ports:
+      - "12345:12345"
+    depends_on:
+      - app
+      - redis-exporter
+      - node-exporter
+
 secrets:
   metrics_token:
     environment: METRICS_TOKEN
