@@ -23,10 +23,16 @@ FROM python:3.12-slim AS runtime
 
 WORKDIR /app
 
+# Usuario sin privilegios: la imagen base corre como root por defecto
+RUN useradd --system --no-create-home --uid 10001 appuser
+
 COPY --from=builder /venv /venv
 ENV PATH="/venv/bin:$PATH"
 
+# root sigue siendo el dueño del código, así appuser no puede modificarlo
 COPY main.py .
+
+USER appuser
 
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
