@@ -32,6 +32,10 @@ ENV PATH="/venv/bin:$PATH"
 # root sigue siendo el dueño del código, así appuser no puede modificarlo
 COPY main.py .
 
+# Versión que la app informa en sus métricas; la completa el pipeline de release
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
+
 USER appuser
 
 EXPOSE 8000
