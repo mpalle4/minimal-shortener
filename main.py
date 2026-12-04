@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import random
@@ -11,11 +12,12 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, HttpUrl
-from prometheus_client import Counter, Histogram, CONTENT_TYPE_LATEST, generate_latest, Info
+from prometheus_client import Counter, Gauge, Histogram, CONTENT_TYPE_LATEST, generate_latest, Info
 from redis.exceptions import RedisError
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 METRICS_TOKEN = os.getenv("METRICS_TOKEN", "")
+APP_VERSION = os.getenv("APP_VERSION", "dev")
 
 _bearer = HTTPBearer()
 
@@ -62,17 +64,18 @@ REDIS_ERRORS = Counter(
     ["operation"],
 )
 APP_INFO = Info("app_info", "Application metadata")
-APP_INFO.info({"name": "minimal-shortener", "version": "1.0"})
+APP_INFO.info({"name": "minimal-shortener", "version": APP_VERSION})
+APP_HEALTHY = Gauge("app_healthy", "1 if the app can reach Redis, 0 otherwise")
 
 
 class MetricsMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         start_time = time.time()
-        endpoint = self._endpoint_label(request)
 
         try:
             response = await call_next(request)
         except Exception as exc:
+            endpoint = self._endpoint_label(request)
             EXCEPTIONS_COUNT.labels(exception_type=type(exc).__name__).inc()
             REQUEST_COUNT.labels(
                 method=request.method,
@@ -85,6 +88,8 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             logger.exception("Unhandled exception during request")
             raise
 
+        # La ruta recién se conoce después de que el router procesa el request
+        endpoint = self._endpoint_label(request)
         status_code = str(response.status_code)
         REQUEST_COUNT.labels(method=request.method, endpoint=endpoint, http_status=status_code).inc()
         REQUEST_LATENCY.labels(method=request.method, endpoint=endpoint).observe(time.time() - start_time)
@@ -97,7 +102,8 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         route = request.scope.get("route")
         if route and hasattr(route, "path"):
             return route.path
-        return request.url.path
+        # Sin ruta asociada: una sola etiqueta, para no crear una serie por URL
+        return "unmatched"
 
 
 app.add_middleware(MetricsMiddleware)
@@ -120,10 +126,24 @@ def _generate_code(length: int = 6) -> str:
     return "".join(random.choices(chars, k=length))
 
 
+async def _redis_ok() -> bool:
+    if _redis is None:
+        return False
+    try:
+        pong = await asyncio.wait_for(_redis.ping(), timeout=2)
+    except (RedisError, asyncio.TimeoutError):
+        pong = False
+    if not pong:
+        REDIS_ERRORS.labels(operation="ping").inc()
+    return bool(pong)
+
+
 @app.get("/metrics")
 async def metrics(credentials: HTTPAuthorizationCredentials = Security(_bearer)) -> Response:
     if not METRICS_TOKEN or credentials.credentials != METRICS_TOKEN:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    # Mismo chequeo que /health, para poder verlo en Grafana
+    APP_HEALTHY.set(await _redis_ok())
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -132,14 +152,7 @@ async def health() -> JSONResponse:
     if _redis is None:
         return JSONResponse(status_code=503, content={"status": "error", "reason": "redis-uninitialized"})
 
-    try:
-        pong = await _redis.ping()
-    except RedisError:
-        REDIS_ERRORS.labels(operation="ping").inc()
-        return JSONResponse(status_code=503, content={"status": "error", "reason": "redis-unavailable"})
-
-    if not pong:
-        REDIS_ERRORS.labels(operation="ping").inc()
+    if not await _redis_ok():
         return JSONResponse(status_code=503, content={"status": "error", "reason": "redis-unavailable"})
 
     return JSONResponse(status_code=200, content={"status": "ok", "redis": "connected"})

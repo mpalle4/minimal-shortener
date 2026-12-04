@@ -166,3 +166,37 @@ async def test_metrics_endpoint_rejects_wrong_token(monkeypatch):
         response = await client.get("/metrics", headers={"Authorization": "Bearer wrong-token"})
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.asyncio
+async def test_metrics_label_uses_route_template(monkeypatch):
+    dummy = DummyRedis(values={"url:lbl123": "https://example.com"})
+    monkeypatch.setattr(main, "_redis", dummy)
+
+    transport = ASGITransport(app=main.app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await client.get("/lbl123", follow_redirects=False)
+        await client.get("/no/existe")
+        response = await client.get("/metrics", headers={"Authorization": "Bearer test-metrics-token"})
+
+    assert 'endpoint="/{short_code}"' in response.text
+    assert 'endpoint="unmatched"' in response.text
+    assert "/lbl123" not in response.text
+    assert "/no/existe" not in response.text
+
+
+class DownRedis(DummyRedis):
+    async def ping(self):
+        raise main.RedisError("down")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redis_class, expected", [(DummyRedis, "app_healthy 1.0"), (DownRedis, "app_healthy 0.0")])
+async def test_metrics_reports_health(monkeypatch, redis_class, expected):
+    monkeypatch.setattr(main, "_redis", redis_class())
+
+    transport = ASGITransport(app=main.app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/metrics", headers={"Authorization": "Bearer test-metrics-token"})
+
+    assert expected in response.text
